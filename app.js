@@ -54,6 +54,12 @@
       this.redoStack = [];
       this.isUndoRedoing = false;
 
+      // Check whether localStorage had saved data before loadData()
+      let hadLocalOnBoot = false;
+      try {
+        hadLocalOnBoot = !!localStorage.getItem((window.Storage && Storage.KEY) || 'khmer_score_management_v1');
+      } catch (e) {}
+
       // Load saved state or default
       this.state = Storage.loadData();
       this.ensureClassesStructure();
@@ -178,12 +184,14 @@
       this.updateHeaderInfo();
       this.updateClassUI();
       this.updateUndoRedoUI();
+      this.initDataProtectionAndReminders(hadLocalOnBoot);
     },
 
     saveState() {
       this.syncCurrentClassData();
       this.pushUndoState();
       Storage.saveData(this.state);
+      this.mirrorStateToVault(this.state);
       this.updateHeaderInfo();
       this.updateClassUI();
       this.updateUndoRedoUI();
@@ -16396,6 +16404,9 @@
       if (window.Updater && typeof window.Updater.updateSettingsUI === 'function') {
         window.Updater.updateSettingsUI();
       }
+      if (typeof this.renderDataProtectionCard === 'function') {
+        this.renderDataProtectionCard();
+      }
     },
 
     renderSettingsClassesTable() {
@@ -17865,6 +17876,7 @@
       const handleExportJSON = () => {
         this.saveState();
         Storage.exportJSON(this.state);
+        if (typeof this.markManualBackupDone === 'function') this.markManualBackupDone();
         this.showToast('បានទាញយកឯកសារបម្រុងទុក (JSON) រួចរាល់!', 'success');
       };
       const exportJsonBtn = document.getElementById('btn-export-json');
@@ -17878,6 +17890,7 @@
         exportDataJsBtn.addEventListener('click', () => {
           this.saveState();
           Storage.exportDataJS(this.state);
+          if (typeof this.markManualBackupDone === 'function') this.markManualBackupDone();
           this.showToast('បានទាញយក data.js ថ្មីរួចរាល់! សូមចម្លងវាទៅដាក់ជំនួសក្នុង folder "js/"', 'success');
         });
       }
@@ -21475,6 +21488,378 @@
           }
         });
       }
+    },
+
+    // =========================================================================
+    // DUAL-LAYER DATA PROTECTION (IndexedDB Vault) & AUTO-BACKUP REMINDER
+    // =========================================================================
+    _openProtectionVaultDB() {
+      return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') return resolve(null);
+        try {
+          const req = indexedDB.open('GlassBackupDB', 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('vault')) {
+              db.createObjectStore('vault');
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    },
+
+    async _vaultPut(key, val) {
+      if (window.Storage && typeof Storage.saveToVault === 'function') {
+        return Storage.saveToVault(key, val);
+      }
+      try {
+        const db = await this._openProtectionVaultDB();
+        if (!db) return false;
+        return await new Promise((resolve) => {
+          try {
+            const tx = db.transaction('vault', 'readwrite');
+            tx.objectStore('vault').put(val, key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (e) {
+            resolve(false);
+          }
+        });
+      } catch (e) {
+        return false;
+      }
+    },
+
+    async _vaultGet(key) {
+      if (window.Storage && typeof Storage.loadFromVault === 'function') {
+        return Storage.loadFromVault(key);
+      }
+      try {
+        const db = await this._openProtectionVaultDB();
+        if (!db) return null;
+        return await new Promise((resolve) => {
+          try {
+            const tx = db.transaction('vault', 'readonly');
+            const req = tx.objectStore('vault').get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+          } catch (e) {
+            resolve(null);
+          }
+        });
+      } catch (e) {
+        return null;
+      }
+    },
+
+    async mirrorStateToVault(data, forceSnapshot = false) {
+      if (!data || typeof data !== 'object') return;
+      if (window.Storage && typeof Storage.mirrorDataToIndexedDB === 'function') {
+        if (forceSnapshot) {
+          await Storage.mirrorDataToIndexedDB(data, true);
+        }
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const classesCount = Array.isArray(data.classes) ? data.classes.length : 1;
+      const studentsCount = Array.isArray(data.classes) && data.classes.length > 0
+        ? data.classes.reduce((sum, c) => sum + (Array.isArray(c.students) ? c.students.length : 0), 0)
+        : (Array.isArray(data.students) ? data.students.length : 0);
+
+      await this._vaultPut('latest_state', {
+        savedAt: nowIso,
+        classesCount,
+        studentsCount,
+        data
+      });
+
+      const nowMs = Date.now();
+      if (forceSnapshot || (nowMs - (this._lastVaultSnapMs || 0) >= 10 * 60 * 1000)) {
+        this._lastVaultSnapMs = nowMs;
+        let history = await this._vaultGet('snapshot_history');
+        if (!Array.isArray(history)) history = [];
+        history.unshift({
+          id: 'snap_' + nowMs,
+          savedAt: nowIso,
+          classesCount,
+          studentsCount,
+          className: data.schoolConfig?.className || '',
+          data
+        });
+        if (history.length > 5) history = history.slice(0, 5);
+        await this._vaultPut('snapshot_history', history);
+      }
+    },
+
+    markManualBackupDone() {
+      const nowIso = new Date().toISOString();
+      try {
+        localStorage.setItem('glass_last_json_backup_at', nowIso);
+        localStorage.removeItem('glass_backup_reminder_snooze_until');
+      } catch (e) {}
+      this._vaultPut('last_manual_backup_at', nowIso);
+      const banner = document.getElementById('auto-backup-reminder-banner');
+      if (banner) banner.remove();
+      this.renderDataProtectionCard();
+    },
+
+    async initDataProtectionAndReminders(hadLocalOnBoot) {
+      try {
+        // 1. Mirror or recover License in IndexedDB vault (protects even on older js/license.js)
+        try {
+          const curMid = localStorage.getItem('glass_sys_machine_id');
+          const curLic = localStorage.getItem('glass_sys_license_data');
+          if (curMid && curLic) {
+            this._vaultPut('license_vault', { machineId: curMid, licenseData: curLic, savedAt: new Date().toISOString() });
+          } else if (!curLic && window.License) {
+            const licVault = await this._vaultGet('license_vault');
+            if (licVault && licVault.machineId && licVault.licenseData) {
+              localStorage.setItem('glass_sys_machine_id', licVault.machineId);
+              localStorage.setItem('glass_sys_license_data', licVault.licenseData);
+              if (typeof License.initUI === 'function') License.initUI();
+            }
+          }
+        } catch (e) {}
+
+        // 2. Auto-recover student & score data if localStorage was wiped but IndexedDB has latest_state
+        if (!hadLocalOnBoot) {
+          const recovered = await this._vaultGet('latest_state');
+          if (recovered && recovered.data && (Array.isArray(recovered.data.classes) || Array.isArray(recovered.data.students))) {
+            this.state = recovered.data;
+            this.ensureClassesStructure();
+            Storage.saveData(this.state);
+            this.lastSavedSnapshot = JSON.stringify(this.state);
+            this.renderCurrentView();
+            this.updateHeaderInfo();
+            this.updateClassUI();
+            this.showToast('🛡️ បានសង្គ្រោះទិន្នន័យសិស្ស និងពិន្ទុដោយស្វ័យប្រវត្តិពីប្រព័ន្ធបម្រុងទុក ២ ជាន់ (IndexedDB)!', 'success');
+          }
+        } else {
+          // Ensure current healthy state is mirrored to IndexedDB vault on boot
+          this.mirrorStateToVault(this.state, false);
+        }
+
+        // 3. Recover last_manual_backup_at if localStorage missed it
+        if (!localStorage.getItem('glass_last_json_backup_at')) {
+          const vaultLast = await this._vaultGet('last_manual_backup_at');
+          if (vaultLast) {
+            try { localStorage.setItem('glass_last_json_backup_at', vaultLast); } catch (e) {}
+          }
+        }
+
+        // 4. Update Settings protection card & check reminder after short delay
+        this.renderDataProtectionCard();
+        setTimeout(() => this.checkAndShowBackupReminder(), 2500);
+      } catch (err) {
+        console.warn('[DataProtection] Init warning:', err);
+      }
+    },
+
+    hasAnyEnteredScores() {
+      const checkScoresObj = (sbp) => {
+        if (!sbp || typeof sbp !== 'object') return false;
+        for (const p of Object.keys(sbp)) {
+          const pObj = sbp[p];
+          if (pObj && typeof pObj === 'object' && Object.keys(pObj).length > 0) {
+            for (const sid of Object.keys(pObj)) {
+              const stScores = pObj[sid];
+              if (stScores && typeof stScores === 'object' && Object.keys(stScores).length > 0) {
+                return true;
+              }
+            }
+          }
+        }
+        return false;
+      };
+      if (checkScoresObj(this.state?.scoresByPeriod)) return true;
+      if (Array.isArray(this.state?.classes)) {
+        return this.state.classes.some(c => checkScoresObj(c.scoresByPeriod));
+      }
+      return false;
+    },
+
+    checkAndShowBackupReminder() {
+      try {
+        const snoozeUntil = parseInt(localStorage.getItem('glass_backup_reminder_snooze_until') || '0', 10);
+        if (snoozeUntil && Date.now() < snoozeUntil) return;
+
+        const lastStr = localStorage.getItem('glass_last_json_backup_at');
+        let shouldRemind = false;
+        let msgText = '';
+
+        if (lastStr) {
+          const daysAgo = Math.floor((Date.now() - new Date(lastStr).getTime()) / (1000 * 60 * 60 * 24));
+          if (daysAgo >= 7) {
+            shouldRemind = true;
+            msgText = `លោកគ្រូមិនបានបម្រុងទុកឯកសារ JSON អស់រយៈពេល <strong>${daysAgo} ថ្ងៃ</strong> ហើយ។ សូមចុចបម្រុងទុកទុកក្នុង Telegram ឬ Google Drive ដើម្បីការពារទិន្នន័យ ១០០%!`;
+          }
+        } else if (this.hasAnyEnteredScores()) {
+          shouldRemind = true;
+          msgText = 'លោកគ្រូមានទិន្នន័យពិន្ទុសិស្សក្នុងប្រព័ន្ធ តែមិនទាន់បានបម្រុងទុកជាឯកសារ JSON នៅឡើយទេ។ សូមចុចបម្រុងទុកឥឡូវនេះដើម្បីសុវត្ថិភាព ១០០%!';
+        }
+
+        if (!shouldRemind) return;
+        if (document.getElementById('auto-backup-reminder-banner')) return;
+
+        const banner = document.createElement('div');
+        banner.id = 'auto-backup-reminder-banner';
+        banner.className = 'no-print';
+        banner.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:9990; max-width:440px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1.5px solid #f59e0b; border-radius:12px; padding:14px 16px; box-shadow:0 10px 28px rgba(15,23,42,0.18); font-family:inherit; color:#78350f;';
+        banner.innerHTML = `
+          <div style="display:flex; align-items:flex-start; gap:10px;">
+            <span style="font-size:22px; line-height:1;">🛡️</span>
+            <div style="flex:1; font-size:13px; line-height:1.55;">
+              <div style="font-weight:700; color:#92400e; margin-bottom:4px;">រំលឹកបម្រុងទុកទិន្នន័យសិស្ស (Auto-Backup Reminder)</div>
+              <div>${msgText}</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                <button type="button" id="btn-reminder-backup-now" style="background:#059669; color:#fff; border:none; border-radius:7px; padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer;">📤 បម្រុងទុកឥឡូវនេះ (JSON)</button>
+                <button type="button" id="btn-reminder-snooze" style="background:#fff; color:#92400e; border:1px solid #f59e0b; border-radius:7px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer;">⏰ រំលឹក ៣ ថ្ងៃទៀត</button>
+              </div>
+            </div>
+            <button type="button" id="btn-reminder-close" title="បិទ" style="background:none; border:none; color:#92400e; font-size:16px; cursor:pointer; padding:0 4px; line-height:1;">✕</button>
+          </div>
+        `;
+        document.body.appendChild(banner);
+
+        document.getElementById('btn-reminder-backup-now')?.addEventListener('click', () => {
+          this.saveState();
+          Storage.exportJSON(this.state);
+          this.markManualBackupDone();
+          this.showToast('✅ បានបម្រុងទុកទិន្នន័យ (JSON) រួចរាល់! សូមរក្សាទុកឯកសារនេះក្នុង Telegram ឬ Google Drive។', 'success');
+        });
+        document.getElementById('btn-reminder-snooze')?.addEventListener('click', () => {
+          try {
+            localStorage.setItem('glass_backup_reminder_snooze_until', String(Date.now() + 3 * 24 * 60 * 60 * 1000));
+          } catch (e) {}
+          banner.remove();
+        });
+        document.getElementById('btn-reminder-close')?.addEventListener('click', () => {
+          banner.remove();
+        });
+      } catch (e) {}
+    },
+
+    async renderDataProtectionCard() {
+      const exportBtn = document.getElementById('btn-settings-export-json');
+      if (!exportBtn || !exportBtn.parentNode || !exportBtn.parentNode.parentNode) return;
+
+      const hostContainer = exportBtn.parentNode.parentNode;
+      let box = document.getElementById('settings-data-protection-box');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'settings-data-protection-box';
+        box.style.cssText = 'margin-top:14px; padding:14px 16px; background:linear-gradient(135deg,#f0fdf4,#ecfeff); border:1px solid #86efac; border-radius:10px; font-size:13px; color:#1e293b;';
+        hostContainer.appendChild(box);
+      }
+
+      const lastStr = localStorage.getItem('glass_last_json_backup_at');
+      let lastFormatted = '<span style="color:#b45309; font-weight:700;">មិនទាន់បានបម្រុងទុក JSON នៅឡើយទេ</span>';
+      if (lastStr) {
+        try {
+          const dt = new Date(lastStr);
+          const daysAgo = Math.floor((Date.now() - dt.getTime()) / (1000 * 60 * 60 * 24));
+          const dd = String(dt.getDate()).padStart(2, '0');
+          const mm = String(dt.getMonth() + 1).padStart(2, '0');
+          const yyyy = dt.getFullYear();
+          const hh = String(dt.getHours()).padStart(2, '0');
+          const mi = String(dt.getMinutes()).padStart(2, '0');
+          lastFormatted = `<strong style="color:#15803d;">${dd}/${mm}/${yyyy} ម៉ោង ${hh}:${mi}</strong> <span style="color:#64748b;">(${daysAgo === 0 ? 'ថ្ងៃនេះ' : `${daysAgo} ថ្ងៃមុន`})</span>`;
+        } catch (e) {}
+      }
+
+      const snapshots = await this._vaultGet('snapshot_history');
+      const snapCount = Array.isArray(snapshots) ? snapshots.length : 0;
+
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div style="font-weight:700; color:#166534; font-size:14px;">🛡️ ប្រព័ន្ធការពារទិន្នន័យ ២ ជាន់ (IndexedDB Auto-Mirror &amp; Auto-Recovery)</div>
+          <span class="badge badge-success" style="font-size:11.5px; padding:3px 10px;">🟢 កំពុងការពារស្វ័យប្រវត្តិ</span>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px; margin-bottom:10px; font-size:12.5px;">
+          <div>📅 បម្រុងទុក JSON ចុងក្រោយ៖ ${lastFormatted}</div>
+          <div>🕒 កំណត់ត្រា Snapshot ស្វ័យប្រវត្តិ (IndexedDB)៖ <strong style="color:#0369a1;">${snapCount} ជំនាន់</strong></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-open-snapshot-restore" style="font-weight:600;">♻️ ស្តារទិន្នន័យពី Snapshot ស្វ័យប្រវត្តិ (${snapCount})</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-create-snapshot-now" style="font-weight:600;">📸 បង្កើត Snapshot ឥឡូវនេះ</button>
+        </div>
+      `;
+
+      document.getElementById('btn-open-snapshot-restore')?.addEventListener('click', () => this.openSnapshotRestoreModal());
+      document.getElementById('btn-create-snapshot-now')?.addEventListener('click', async () => {
+        this.syncCurrentClassData();
+        await this.mirrorStateToVault(this.state, true);
+        this.renderDataProtectionCard();
+        this.showToast('📸 បានបង្កើត Snapshot បម្រុងទុកក្នុង IndexedDB រួចរាល់!', 'success');
+      });
+    },
+
+    async openSnapshotRestoreModal() {
+      const snapshots = await this._vaultGet('snapshot_history');
+      if (!Array.isArray(snapshots) || snapshots.length === 0) {
+        alert('ℹ️ មិនទាន់មាន Snapshot បម្រុងទុកស្វ័យប្រវត្តិនៅឡើយទេ។ សូមចុច «📸 បង្កើត Snapshot ឥឡូវនេះ» ជាមុនសិន។');
+        return;
+      }
+
+      const oldModal = document.getElementById('modal-snapshot-restore');
+      if (oldModal) oldModal.remove();
+
+      const modal = document.createElement('div');
+      modal.id = 'modal-snapshot-restore';
+      modal.className = 'modal-overlay no-print';
+      modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:10050; display:flex; align-items:center; justify-content:center; padding:16px;';
+
+      const rowsHtml = snapshots.map((snap, idx) => {
+        const dt = new Date(snap.savedAt);
+        const dateStr = isNaN(dt.getTime()) ? snap.savedAt : `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:8px; background:#f8fafc;">
+            <div>
+              <div style="font-weight:700; color:#0f172a; font-size:13.5px;">#${idx + 1} • ${dateStr}</div>
+              <div style="font-size:12px; color:#475569;">ថ្នាក់៖ ${snap.classesCount || 1} ថ្នាក់ | សិស្សសរុប៖ ${snap.studentsCount || 0} នាក់ ${snap.className ? `(${snap.className})` : ''}</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm btn-restore-snap-item" data-snap-idx="${idx}" style="white-space:nowrap;">♻️ ស្តារជំនាន់នេះ</button>
+          </div>
+        `;
+      }).join('');
+
+      modal.innerHTML = `
+        <div style="background:#fff; border-radius:12px; max-width:540px; width:100%; overflow:hidden; box-shadow:0 20px 45px rgba(15,23,42,0.28);">
+          <div style="padding:14px 18px; background:#1e3a8a; color:#fff; display:flex; justify-content:space-between; align-items:center;">
+            <strong style="font-size:15px;">♻️ ស្តារទិន្នន័យពី Snapshot ស្វ័យប្រវត្តិ (IndexedDB)</strong>
+            <button type="button" id="btn-close-snap-modal" style="background:none; border:none; color:#fff; font-size:18px; cursor:pointer;">✕</button>
+          </div>
+          <div style="padding:16px 18px; max-height:65vh; overflow-y:auto;">
+            <p style="font-size:12.5px; color:#475569; margin:0 0 12px 0;">ជ្រើសរើសកំណត់ត្រាបម្រុងទុកណាមួយខាងក្រោមដើម្បីស្តារទិន្នន័យសិស្ស និងពិន្ទុត្រឡប់មកវិញ៖</p>
+            ${rowsHtml}
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+
+      document.getElementById('btn-close-snap-modal')?.addEventListener('click', () => modal.remove());
+      modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+      modal.querySelectorAll('.btn-restore-snap-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.getAttribute('data-snap-idx'), 10);
+          const chosen = snapshots[idx];
+          if (!chosen || !chosen.data) return;
+          if (!confirm(`តើលោកគ្រូពិតជាចង់ស្តារទិន្នន័យពី Snapshot #${idx + 1} មែនទេ?`)) return;
+          this.state = JSON.parse(JSON.stringify(chosen.data));
+          this.ensureClassesStructure();
+          Storage.saveData(this.state);
+          this.lastSavedSnapshot = JSON.stringify(this.state);
+          modal.remove();
+          this.renderCurrentView();
+          this.updateHeaderInfo();
+          this.updateClassUI();
+          this.showToast('✅ បានស្តារទិន្នន័យពី Snapshot ដោយជោគជ័យ!', 'success');
+        });
+      });
     }
   };
 

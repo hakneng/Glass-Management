@@ -1,8 +1,8 @@
 {
-  "version": "20.53",
+  "version": "20.54",
   "releaseDate": "2026-12-07",
-  "title": "កំណែទម្រង់ v20.53៖ ជួសជុលប្រព័ន្ធ Auto-Update (OTA) ឱ្យដំណើរការកូដថ្មីពេញលេញ និងបន្ថែមកញ្ចប់មុខវិជ្ជាថ្នាក់ទី១០ (១៤ មុខ - សរុប ៨២៥)",
-  "changelog": "១. ជួសជុលប្រព័ន្ធ Auto-Update (updater.js)៖ ឱ្យទាញយក និងដំណើរការឯកសារ app.js, calculations.js និង styles.css ជំនាន់ថ្មីបានពេញលេញ ១០០% ពេលចុច Reload លើគ្រប់កុំព្យូទ័រ។\n២. កញ្ចប់មុខវិជ្ជាថ្នាក់ទី១០ (១៤ មុខវិជ្ជា - ពិន្ទុសរុប ៨២៥)៖ បង្កើតប៊ូតុង [🏫 ថ្នាក់ទី១០ (១៤ មុខ)] និងជម្រើសក្នុងផ្ទាំងបន្ថែមថ្នាក់ដោយស្វ័យប្រវត្តិ (ទោះបី index.html ចាស់ក៏ចេញប៊ូតុងដែរ) និង Auto-Sync ថ្នាក់ទី១០ ដែលមានស្រាប់។\n៣. កែលម្អស្ថេរភាពប្រព័ន្ធ និងរក្សាទុកមុខងារទាំងអស់ពី v20.51 - v20.52 (Copy-Paste Excel, បង្រួមជួរឈរ, អក្សរកាត់វិទ្យាល័យលើហត្ថលេខា)។",
+  "title": "កំណែទម្រង់ v20.54៖ ប្រព័ន្ធការពារទិន្នន័យ ២ ជាន់ (IndexedDB Auto-Backup + Auto-Recovery) និងមុខងាររំលឹកបម្រុងទុក JSON ស្វ័យប្រវត្តិ",
+  "changelog": "១. ប្រព័ន្ធការពារទិន្នន័យ ២ ជាន់ (IndexedDB Dual-Layer Vault)៖ រក្សាទុកទិន្នន័យសិស្ស ពិន្ទុ និងអាជ្ញាប័ណ្ណ (License) ក្នុង IndexedDB បន្ថែមពីលើ localStorage ដោយស្វ័យប្រវត្តិ ហើយស្តារមកវិញភ្លាមៗបើ localStorage ត្រូវបានលុប។\n២. កំណត់ត្រា Snapshot ស្វ័យប្រវត្តិ (៥ ជំនាន់)៖ អាចស្តារទិន្នន័យត្រឡប់ក្រោយបានគ្រប់ពេលក្នុងផ្ទាំង «កំណត់រចនាសម្ព័ន្ធ» បើច្រឡំលុបសិស្ស ឬពិន្ទុ។\n៣. មុខងាររំលឹកបម្រុងទុកស្វ័យប្រវត្តិ (Auto-Backup Reminder)៖ លោតសាររំលឹកយ៉ាងទន់ភ្លន់ពេលមិនទាន់បានបម្រុងទុក JSON ឬហួស ៧ ថ្ងៃ ជាមួយប៊ូតុងចុចបម្រុងទុកភ្លាមៗ។\n៤. រក្សាទុកគ្រប់មុខងារពី v20.53 (ប្រព័ន្ធ Auto-Update ពេញលេញ និងកញ្ចប់មុខវិជ្ជាថ្នាក់ទី១០ ១៤មុខ)។",
   "appJsUrl": "https://raw.githubusercontent.com/hakneng/Glass-Management/main/app.js",
   "stylesCssUrl": "https://raw.githubusercontent.com/hakneng/Glass-Management/main/styles.css",
   "calculationsJsUrl": "https://raw.githubusercontent.com/hakneng/Glass-Management/main/calculations.js",
