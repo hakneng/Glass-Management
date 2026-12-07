@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ប្រព័ន្ធគ្រប់គ្រងពិន្ទុសិស្ស និងព្រឹត្តិបត្រឌីជីថល (ថ្នាក់ទី១២A)</title>
-  <link rel="stylesheet" href="css/styles.css?v=20.52">
+  <link rel="stylesheet" href="css/styles.css?v=20.53">
   <link rel="icon" type="image/x-icon" href="app-icon.ico">
   <link rel="apple-touch-icon" href="app-icon.png">
 </head>
@@ -3668,12 +3668,24 @@
 
   <!-- Scripts -->
   <script src="js/xlsx.full.min.js"></script>
-  <script src="js/data.js?v=20.52"></script>
-  <script src="calculations.js?v=20.52" onerror="this.onerror=null;this.src='js/calculations.js?v=20.52';"></script>
-  <script src="js/storage.js?v=20.52"></script>
-  <script src="js/license.js?v=20.52"></script>
-  <script src="js/updater.js?v=20.52"></script>
-  <script src="js/gsheet.js?v=20.52"></script>
-  <script src="app.js?v=20.52" onerror="this.onerror=null;this.src='js/app.js?v=20.52';"></script>
+  <script src="js/data.js?v=20.53"></script>
+  <script src="js/storage.js?v=20.53"></script>
+  <script src="js/license.js?v=20.53"></script>
+  <script src="js/gsheet.js?v=20.53"></script>
+  <script src="js/updater.js?v=20.53"></script>
+  <script>
+    if (window.Updater && typeof window.Updater.bootApp === 'function') {
+      window.Updater.bootApp();
+    } else {
+      var s1 = document.createElement('script');
+      s1.src = 'calculations.js?v=20.53';
+      s1.onerror = function() { this.onerror = null; this.src = 'js/calculations.js?v=20.53'; };
+      document.body.appendChild(s1);
+      var s2 = document.createElement('script');
+      s2.src = 'app.js?v=20.53';
+      s2.onerror = function() { this.onerror = null; this.src = 'js/app.js?v=20.53'; };
+      document.body.appendChild(s2);
+    }
+  </script>
 </body>
 </html>

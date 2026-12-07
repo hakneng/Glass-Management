@@ -3,7 +3,11 @@
  * ប្រព័ន្ធគ្រប់គ្រងពិន្ទុ និងកិច្ចការសិក្សាឌីជីថល (ថ្នាក់ទី១២A)
  */
 
-document.addEventListener('DOMContentLoaded', () => {
+(function () {
+  function startGlassApp() {
+    if (window.__GLASS_APP_INITIALIZED__) return;
+    window.__GLASS_APP_INITIALIZED__ = true;
+
   // Application State
   const App = {
     state: null,
@@ -15948,6 +15952,14 @@ document.addEventListener('DOMContentLoaded', () => {
               this.state.subjects = c.subjects;
             }
           }
+          const isGrade10 = g.includes('10') || g.includes('១០');
+          if (isGrade10 && !this.isGrade10SubjectsCorrect(c.subjects)) {
+            c.subjects = this.reorderOrGetGrade10Preset(c.subjects);
+            changed = true;
+            if (this.state.currentClassId === c.id) {
+              this.state.subjects = c.subjects;
+            }
+          }
           const isGrade11 = g.includes('11') || g.includes('១១');
           if (isGrade11 && !this.isGrade11SubjectsCorrect(c.subjects)) {
             const isSoc = (c.track && (c.track.includes('សង្គម') || c.track.toLowerCase().includes('soc')));
@@ -15958,8 +15970,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
-          // Auto-upgrade Social track classes where Khmer is still 100 or 75 to official 125
-          const isSocTrack = (c.track && (c.track.includes('សង្គម') || c.track.toLowerCase().includes('soc')));
+          // Auto-upgrade Social track classes (G11/G12 only) where Khmer is still 100 or 75 to official 125
+          const isSocTrack = !isGrade10 && !isLowerSec && (c.track && (c.track.includes('សង្គម') || c.track.toLowerCase().includes('soc')));
           if (isSocTrack && Array.isArray(c.subjects)) {
             const khmerSub = c.subjects.find(s => s.id === 'khmer' || s.name === 'ភាសាខ្មែរ');
             if (khmerSub && (khmerSub.max === 100 || khmerSub.max === 75 || khmerSub.coef === 2.0 || khmerSub.coef === 1.5)) {
@@ -15976,8 +15988,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
-          // Auto-upgrade Science track classes where Khmer is still 50 to official 75
-          const isSciTrack = (c.track && (c.track.includes('វិទ្យាសាស្ត្រ') || c.track.toLowerCase().includes('sci'))) && !c.track.includes('សង្គម');
+          // Auto-upgrade Science track classes (G11/G12 only) where Khmer is still 50 to official 75
+          const isSciTrack = !isGrade10 && !isLowerSec && (c.track && (c.track.includes('វិទ្យាសាស្ត្រ') || c.track.toLowerCase().includes('sci'))) && !c.track.includes('សង្គម');
           if (isSciTrack && Array.isArray(c.subjects)) {
             const khmerSub = c.subjects.find(s => s.id === 'khmer' || s.name === 'ភាសាខ្មែរ');
             if (khmerSub && (khmerSub.max === 50 || khmerSub.coef === 1.0)) {
@@ -16005,6 +16017,12 @@ document.addEventListener('DOMContentLoaded', () => {
             curCls.subjects = this.state.subjects;
             changed = true;
           }
+          const curIsG10 = curG.includes('10') || curG.includes('១០');
+          if (curIsG10 && !this.isGrade10SubjectsCorrect(this.state.subjects)) {
+            this.state.subjects = this.reorderOrGetGrade10Preset(this.state.subjects);
+            curCls.subjects = this.state.subjects;
+            changed = true;
+          }
           const curIsG11 = curG.includes('11') || curG.includes('១១');
           if (curIsG11 && !this.isGrade11SubjectsCorrect(this.state.subjects)) {
             const isSoc = (curCls.track && (curCls.track.includes('សង្គម') || curCls.track.toLowerCase().includes('soc')));
@@ -16013,7 +16031,7 @@ document.addEventListener('DOMContentLoaded', () => {
             changed = true;
           }
 
-          const curIsSoc = (curCls.track && (curCls.track.includes('សង្គម') || curCls.track.toLowerCase().includes('soc')));
+          const curIsSoc = !curIsG10 && !curIsLowerSec && (curCls.track && (curCls.track.includes('សង្គម') || curCls.track.toLowerCase().includes('soc')));
           if (curIsSoc && Array.isArray(this.state.subjects)) {
             const curKhmer = this.state.subjects.find(s => s.id === 'khmer' || s.name === 'ភាសាខ្មែរ');
             if (curKhmer && (curKhmer.max === 100 || curKhmer.max === 75 || curKhmer.coef === 2.0 || curKhmer.coef === 1.5)) {
@@ -16028,7 +16046,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
-          const curIsSci = (curCls.track && (curCls.track.includes('វិទ្យាសាស្ត្រ') || curCls.track.toLowerCase().includes('sci'))) && !curCls.track.includes('សង្គម');
+          const curIsSci = !curIsG10 && !curIsLowerSec && (curCls.track && (curCls.track.includes('វិទ្យាសាស្ត្រ') || curCls.track.toLowerCase().includes('sci'))) && !curCls.track.includes('សង្គម');
           if (curIsSci && Array.isArray(this.state.subjects)) {
             const curKhmer = this.state.subjects.find(s => s.id === 'khmer' || s.name === 'ភាសាខ្មែរ');
             if (curKhmer && (curKhmer.max === 50 || curKhmer.coef === 1.0)) {
@@ -16314,6 +16332,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     renderSettings() {
+      this.ensureGrade10PresetUI();
       this.ensureClassesStructure();
       this.renderClassLockSettingsCard();
       this.renderSettingsClassesTable();
@@ -16665,11 +16684,11 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     isGrade10SubjectsCorrect(subjects) {
-      if (!Array.isArray(subjects) || subjects.length < 12) return false;
+      if (!Array.isArray(subjects) || subjects.length < 14) return false;
       const expected = [
         'khmer', 'civics', 'history', 'geo', 'math', 
         'physics', 'chemistry', 'biology', 'earth', 'english', 
-        'computer', 'sport'
+        'home_econ', 'computer', 'sport', 'health'
       ];
       return expected.every(id => subjects.some(s => s.id === id));
     },
@@ -16691,10 +16710,44 @@ document.addEventListener('DOMContentLoaded', () => {
           (pSub.id === 'computer' && (s.id === 'computer' || s.name?.includes('កុំព្យូទ័រ') || s.name?.includes('ព័ត៌មាន') || s.name?.includes('ict'))) ||
           (pSub.id === 'sport' && (s.id === 'sport' || s.name?.includes('កីឡា') || s.name?.includes('អប់រំកាយ')))
         );
-        return found ? { ...pSub, ...found, id: pSub.id, name: pSub.name } : { ...pSub };
+        return found ? { ...found, ...pSub } : { ...pSub };
       });
       const extra = existingSubjects.filter(s => !presetIds.has(s.id) && !ordered.some(o => o.id === s.id || o.name === s.name));
       return [...ordered, ...extra];
+    },
+
+    ensureGrade10PresetUI() {
+      // Dynamically ensure Grade 10 preset button exists even on older index.html via OTA update
+      let btnPreG10 = document.getElementById('btn-preset-grade10');
+      if (!btnPreG10) {
+        const anchorBtn = document.getElementById('btn-preset-social') || document.getElementById('btn-preset-science');
+        if (anchorBtn && anchorBtn.parentNode) {
+          btnPreG10 = document.createElement('button');
+          btnPreG10.className = 'btn btn-secondary btn-sm';
+          btnPreG10.id = 'btn-preset-grade10';
+          btnPreG10.title = 'កំណត់កញ្ចប់ថ្នាក់ទី១០ (១៤ មុខ - ពិន្ទុសរុប ៨២៥)';
+          btnPreG10.textContent = '🏫 ថ្នាក់ទី១០ (១៤ មុខ)';
+          anchorBtn.parentNode.insertBefore(btnPreG10, anchorBtn.nextSibling);
+        }
+      }
+      if (btnPreG10 && !btnPreG10._grade10Bound) {
+        btnPreG10._grade10Bound = true;
+        btnPreG10.addEventListener('click', () => this.applySubjectPreset('grade_10'));
+      }
+
+      // Dynamically ensure Grade 10 option exists in Add Class modal subject preset selector
+      const modalPresetSel = document.getElementById('modal-class-subject-preset');
+      if (modalPresetSel && !modalPresetSel.querySelector('option[value="grade_10"]')) {
+        const opt = document.createElement('option');
+        opt.value = 'grade_10';
+        opt.textContent = '🏫 កញ្ចប់ថ្នាក់ទី១០ (១៤ មុខ - ភាសាខ្មែរ/គណិត ១៥០, សរុប ៨២៥)';
+        const optG11 = modalPresetSel.querySelector('option[value="grade_11"]');
+        if (optG11) {
+          modalPresetSel.insertBefore(opt, optG11);
+        } else {
+          modalPresetSel.appendChild(opt);
+        }
+      }
     },
 
     getLowerSecondarySubjectsPreset() {
@@ -16768,6 +16821,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const modal = document.getElementById('modal-class-form');
       if (!modal) return;
+      this.ensureGrade10PresetUI();
 
       const titleText = document.getElementById('modal-class-title-text');
       const idInput = document.getElementById('modal-class-id');
@@ -17624,14 +17678,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (btnSubmitSubModal) btnSubmitSubModal.addEventListener('click', () => this.saveSubjectFromModal());
 
       // Subject presets buttons
+      this.ensureGrade10PresetUI();
       const btnPreSci = document.getElementById('btn-preset-science');
       if (btnPreSci) btnPreSci.addEventListener('click', () => this.applySubjectPreset('science'));
 
       const btnPreSoc = document.getElementById('btn-preset-social');
       if (btnPreSoc) btnPreSoc.addEventListener('click', () => this.applySubjectPreset('social'));
-
-      const btnPreG10 = document.getElementById('btn-preset-grade10');
-      if (btnPreG10) btnPreG10.addEventListener('click', () => this.applySubjectPreset('grade_10'));
 
       const btnPreG11 = document.getElementById('btn-preset-grade11');
       if (btnPreG11) btnPreG11.addEventListener('click', () => this.applySubjectPreset('grade_11'));
@@ -21428,4 +21480,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.App = App;
   App.init();
-});
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startGlassApp);
+  } else {
+    startGlassApp();
+  }
+})();
